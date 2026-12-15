@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">译阅喵</string>
+    <string name="accessibility_description">译阅喵使用无障碍服务截取当前屏幕，用来识别并翻译画面上的漫画文字。截图只在本机处理，不会上传。</string>
+</resources>

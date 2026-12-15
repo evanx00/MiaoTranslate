@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- 猫耳对话气泡 + 三个译文点：Android 13+ 主题图标用的单色前景 -->
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:fillType="evenOdd"
+        android:pathData="M36,41 L33,24 L51,36 L57,36 L75,24 L72,41 C77,42 80,47 80,53 L80,66 C80,73 75,78 68,78 L55,78 L39,88 L39,78 C32,77 28,72 28,65 L28,52 C28,46 31,42 36,41 Z M40,61 a3,3 0 1,0 6,0 a3,3 0 1,0 -6,0 Z M51,61 a3,3 0 1,0 6,0 a3,3 0 1,0 -6,0 Z M62,61 a3,3 0 1,0 6,0 a3,3 0 1,0 -6,0 Z" />
+</vector>
