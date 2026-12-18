@@ -226,10 +226,34 @@ class ChapterManager(
     private suspend fun importFromUrl(url: String, gen: Int): ImportOutcome {
         ensureKey()
         progress(gen, "正在读取网页…")
-        val page = fetcher.fetchHtml(url)
+        val page = fetcher.fetchHtmlResilient(url)
         currentCoroutineContext().ensureActive()
         progress(gen, "正在分析这一话的图片…")
-        val extracted = ChapterExtractor.extract(page.html, page.finalUrl)
+        var extracted = ChapterExtractor.extract(page.html, page.finalUrl)
+        // 新版 wnacg 阅读页（photos-slide-aid-xxx.html）正文由脚本渲染，HTML 里只有两份广告图；
+        // 真正的整话图片列表在同域的 photos-item-aid-xxx.html（mReader.initData）。再取一次。
+        val readerDataUrl = ChapterExtractor.readerDataUrl(page.html, page.finalUrl)
+        if (readerDataUrl != null && extracted.images.size < 3) {
+            progress(gen, "正在读取这一话的图片列表…")
+            try {
+                val dataPage = fetcher.fetchHtml(readerDataUrl)
+                val fromReader = ChapterExtractor.extract(dataPage.html, dataPage.finalUrl)
+                val readerImages = ChapterExtractor.extractReaderDataImages(dataPage.html, dataPage.finalUrl)
+                val bestImages = if (readerImages.size > fromReader.images.size) readerImages else fromReader.images
+                if (bestImages.size > extracted.images.size) {
+                    extracted = ExtractedChapter(
+                        title = extracted.title ?: fromReader.title,
+                        images = bestImages,
+                    )
+                }
+                AppLog.i("Chapter", "reader data images=${bestImages.size} (dom=${fromReader.images.size}, rawJs=${readerImages.size})")
+            } catch (e: CancellationException) {
+                throw e
+            } catch (t: Throwable) {
+                AppLog.e("Chapter", "reader data fetch failed: ${t.friendlyMessage()}")
+            }
+        }
+        AppLog.i("Chapter", "page host=${hostOf(page.finalUrl)} requestedHost=${hostOf(url)} images=${extracted.images.size}")
         val title = extracted.title?.trim().orEmpty().take(80).ifBlank { hostOf(page.finalUrl) }
         AppLog.i("Chapter", "html fetched images=${extracted.images.size}")
         if (extracted.images.isEmpty()) {

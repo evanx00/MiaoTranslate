@@ -9,6 +9,8 @@ import java.io.InputStream
 import java.net.SocketTimeoutException
 import java.net.URI
 import java.net.UnknownHostException
+import java.util.concurrent.Executors
+import java.util.concurrent.LinkedBlockingQueue
 import java.util.concurrent.TimeUnit
 
 data class FetchedHtml(
@@ -36,8 +38,24 @@ class ChapterFetcher {
         .followSslRedirects(true)
         .build()
 
-    fun fetchHtml(url: String): FetchedHtml {
-        val request = try {
+    /** 短超时客户端，用于 wnacg 官方镜像的并发探测；失败很快返回，不拖住整话任务。 */
+    private val mirrorClient: OkHttpClient = OkHttpClient.Builder()
+        .connectTimeout(5, TimeUnit.SECONDS)
+        .readTimeout(10, TimeUnit.SECONDS)
+        .writeTimeout(10, TimeUnit.SECONDS)
+        .callTimeout(12, TimeUnit.SECONDS)
+        .followRedirects(true)
+        .followSslRedirects(true)
+        .build()
+
+    private val mirrorExecutor = Executors.newCachedThreadPool { r ->
+        Thread(r, "wnacg-mirror").apply { isDaemon = true }
+    }
+
+    private data class FetchAttempt(val url: String, val result: Result<FetchedHtml>)
+
+    private fun buildRequest(url: String): Request =
+        try {
             Request.Builder()
                 .url(url)
                 .header("User-Agent", MOBILE_USER_AGENT)
@@ -48,6 +66,66 @@ class ChapterFetcher {
         } catch (t: Throwable) {
             throw UserFacingException("链接格式不对，请贴完整的漫画章节网页链接")
         }
+
+    fun fetchHtml(url: String): FetchedHtml = executeFetch(buildRequest(url), client)
+
+    /**
+     * 读取章节网页。对于 wnacg / 绅士漫画域名，同时尝试主域名与官方发布页列出的镜像线路，
+     * 哪条先返回有效页面就用哪条：手机网络常常只是某一条线路连不上，换镜像后同一章节
+     * 路径可以直接打开，已保存的续翻进度也不受影响（记录里保留用户原始链接）。
+     */
+    fun fetchHtmlResilient(url: String): FetchedHtml {
+        val candidates = WnacgMirrors.candidatesFor(url)
+        if (candidates.size <= 1) return fetchHtml(url)
+        val queue = LinkedBlockingQueue<FetchAttempt>()
+        val futures = candidates.map { candidate ->
+            mirrorExecutor.submit {
+                val result = runCatching { executeFetch(buildRequest(candidate), mirrorClient) }
+                queue.offer(FetchAttempt(candidate, result))
+            }
+        }
+        var primaryError: Throwable? = null
+        var lastError: Throwable? = null
+        var completed = 0
+        val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(22)
+        try {
+            while (completed < candidates.size) {
+                val left = deadline - System.nanoTime()
+                if (left <= 0) break
+                val attempt = queue.poll(left, TimeUnit.NANOSECONDS) ?: break
+                completed++
+                val fetched = attempt.result.getOrNull()
+                if (fetched != null) {
+                    val isPrimary = attempt.url == candidates.first()
+                    if (isPrimary || looksLikeWnacgPage(fetched.html)) return fetched
+                    lastError = IOException("镜像返回的不是漫画站页面")
+                } else {
+                    val err = attempt.result.exceptionOrNull()
+                    if (attempt.url == candidates.first()) primaryError = err
+                    if (err != null) lastError = err
+                }
+            }
+            val httpError = primaryError as? UserFacingException
+            if (httpError?.message?.contains("HTTP ") == true) throw httpError
+            throw UserFacingException(
+                "打不开这个网页：直连和官方镜像线路都连接失败。如果手机开着 VPN/代理，请把「译阅喵」也加入代理列表，或切换为全局模式后重试；也可以先用手机浏览器打开链接确认当前网络能否访问。",
+                lastError ?: primaryError,
+            )
+        } finally {
+            futures.forEach { it.cancel(true) }
+        }
+    }
+
+    /** 镜像可能返回停靠页/错误页；必须看起来是漫画站页面才采用。 */
+    private fun looksLikeWnacgPage(html: String): Boolean {
+        if (html.length < 800) return false
+        val lower = html.lowercase()
+        return lower.contains("wnacg") || lower.contains("mreader") ||
+            lower.contains("photos-item-aid-") || lower.contains("photos-gallery-aid-") ||
+            html.contains("紳士漫畫") || html.contains("绅士漫画")
+    }
+
+    private fun executeFetch(request: Request, client: OkHttpClient): FetchedHtml {
         try {
             client.newCall(request).execute().use { response ->
                 if (!response.isSuccessful) throw UserFacingException(httpHint(response.code))

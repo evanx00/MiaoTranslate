@@ -1,15 +1,16 @@
-# 译阅喵（MiaoTranslate）v1.4.1
+# 译阅喵（MiaoTranslate）v1.4.2
 
 > 安卓漫画翻译工具：**网页整话模式（新）**——贴入漫画章节网页链接，后台直接取图、整话识别翻译，**从第 1 页开始读译文，不用先自己滚一遍原图，不剧透**；同时保留悬浮球翻当前屏、长按滚屏采集长图、相册/分享长图翻译。
 
 > **GitHub 仓库**：<https://github.com/evanx00/MiaoTranslate>
-> **下载安装包**：见仓库的 [Releases](https://github.com/evanx00/MiaoTranslate/releases)（v1.4.1 附带 APK、安装与使用说明、SHA-256 校验值）。
+> **下载安装包**：见仓库的 [Releases](https://github.com/evanx00/MiaoTranslate/releases)（v1.4.2 附带 APK、安装与使用说明、SHA-256 校验值）。
 > **安全说明**：发布签名 keystore、`keystore.properties`、本地 SDK 工具链（`.tooling/`）、旧版 APK 与构建缓存均**不包含在本仓库中**；仓库内只保留源码、图标资源和文档。自行构建 release 时请配置你自己的签名。
 
-**当前状态**：**v1.4.1** 已写完并构建出签名 APK（2026-12-18）。
+**当前状态**：**v1.4.2** 已构建出签名 APK（2026-12-18），修复 v1.4.1 在真机反馈的「内置浏览器取图黑屏/打开网页超时、网页整话后台取图超时」问题。
+- v1.4.2：**44/44** JVM 单元测试通过（含新增 `WnacgSupportTest` 4 个），Android Lint 0 errors / 28 warnings，release 签名构建成功；构建机还临时联网验证了 wnacg 阅读页 → 39 张整话图片列表 → 第一页 WebP 下载（临时联网测试不留在仓库里）；**仍待在实际手机网络环境里实测确认**。
 - v1.0.0 已由作者在 iQOO Neo 10 真机试用确认「非常棒」；
 - v1.1.0～v1.3.0 的新增功能（长图分块/补译、自动滚屏采集、改名与图标、滚屏拼接崩溃修复）**尚未在真机上验收**（构建机没有手机、没有真实 DeepSeek Key）；
-- **v1.4.0 / v1.4.1 的网页整话模式、内置浏览器取图、整话阅读页、500 页上限与断点续翻同样是构建机 + JVM 单测验证，尚未在真机实测**，请按 [`docs/测试与验收.md`](docs/测试与验收.md) 验收。构建机已验证：40/40 单元测试通过、Android Lint 0 errors / 28 warnings、release 签名构建成功。
+- **v1.4.0 / v1.4.1 的网页整话模式、内置浏览器取图、整话阅读页、500 页上限与断点续翻此前只做过构建机 + JVM 单测验证**；v1.4.1 在实际手机上暴露出 wnacg 章节打不开的问题，v1.4.2 已针对该问题修复，但新版本的完整真机链路仍请按 [`docs/测试与验收.md`](docs/测试与验收.md) 验收。构建机已验证：44/44 单元测试通过、Android Lint 0 errors / 28 warnings、release 签名构建成功。
 - 包名 `com.xiaoqiu.mangatranslator` 与签名保持不变，可直接覆盖安装 v1.3.0 及更早版本，设置与 API Key 不丢。
 
 > ⚠️ **卸载提醒**：构建工具链装在 `D:\workspace\manga-translator\.tooling`（JDK 17 + Android SDK + Gradle，约 2.9 GB，未改系统环境变量）。用完、确认不再重新打包后，运行 `scripts\cleanup-toolchain.cmd` 即可一键卸载，详见 [`docs/环境改造与卸载.md`](docs/环境改造与卸载.md)。
@@ -21,6 +22,29 @@
 ---
 
 ## 一、更新内容
+
+### 0. v1.4.2 更新（修复真机反馈：wnacg 网页整话超时 / 内置浏览器黑屏报错）
+
+使用者反馈：在手机上点击「用内置浏览器取图」会黑屏然后显示系统 WebView 的 `网页无法打开 / net::ERR_CONNECTION_TIMED_OUT`（链接 `https://www.wnacg.com/photos-slide-aid-405496.html`）；回到网页整话页后台处理则提示「打开网页超时了，请检查网络或稍后再试」。
+
+**根因有三层，已一起修复：**
+
+1. **网络层：主域名 `www.wnacg.com` 在这台手机的网络/VPN 路径上不可达**。内置 WebView 错误（`ERR_CONNECTION_TIMED_OUT`）和后台 OkHttp 超时同时发生，说明不是图片解析/渲染失败，而是 App 进程到 `www.wnacg.com` 的 TCP 连接超时；电脑经代理可正常访问该页。现在对 wnacg 域名改为**并发尝试主域名 + 官方发布页列出的镜像线路**：`www.cloudwn.shop`、`www.wnacg.buzz`、`www.wnacg.site`、`www.wnacgfan.shop`、`www.wnacghub.shop`、`www.wnadult.shop`、`www.wnmanga.shop`、`www.wnacg.ru`（2026-11-16 发布页；仅对 wnacg 域名生效，保留原路径/参数；每条线路短超时，谁先返回有效漫画站页面就用谁）。**内置浏览器**在进入 wnacg 链接前也先用同一套探测选出可达线路，再让 WebView 加载镜像；全部线路都失败时，用应用内错误面板说明网络/VPN 原因并提供「重试 / 返回整话页」，不再把白底系统错误页当网页展示，也不会再让用户误点「提取本话」。
+   - 重要提醒：如果手机上的 VPN/代理是**分应用代理**，请把「译阅喵」也加入代理列表，或切换为**全局模式**；若手机浏览器直接打开 `wnacg.com` 也是同样超时，则属于当前网络/节点限制，App 侧只能尝试官方镜像线路。
+2. **页面类型：这次贴的是 wnacg 新版的脚本阅读页 `photos-slide-aid-405496.html`**。这个 HTML 里本身没有漫画图片（只有两份广告图），新版站点的图片列表在同域 `/photos-item-aid-405496.html`（`mReader.initData({"page_url":[...]})`，是纯 JS 文本、末尾带逗号，不是严格 JSON）。即使网络能通，旧版解析也会提示「没找到漫画图片」。现在 `ChapterExtractor.readerDataUrl()` 会识别这种阅读页并让后台再取一次图片列表，`extractReaderDataImages()` 从原始 JS 中提取 `page_url` 图片地址（兼容末尾逗号/转义）；实测这一话得到 **39 页**。
+3. **图片层：新版图床返回 HTTP 地址（`http://img5.qy0.ru/...webp?verify=...`）**，而 targetSdk 35 默认禁止明文 HTTP，OkHttp 下载会报 `CLEARTEXT communication not permitted`，WebView 也会拦截 HTTPS 页面里的 HTTP 图片。已在 `AndroidManifest.xml` 打开 `android:usesCleartextTraffic="true"`（不少漫画图床仍用 http），并在内置 WebView 设置 `MIXED_CONTENT_ALWAYS_ALLOW`；图片仍只存本机、仍带 Referer/Cookie 防盗链规则。
+
+**改动的文件**
+- 新增 `app/.../web/WnacgMirrors.kt`：wnacg 域名判定、官方镜像列表、保留路径/参数的候选地址生成（纯 JVM，可测试）。
+- `web/ChapterFetcher.kt`：新增 `fetchHtmlResilient()`（并发镜像探测 + 有效漫画站页面校验 + 全部失败时给出 VPN/代理覆盖提示）；新增短超时 `mirrorClient`；普通网站仍走原 `fetchHtml()`，不受影响。
+- `web/ChapterExtractor.kt`：新增 `readerDataUrl()`、`extractReaderDataImages()`；其他网站的通用提取逻辑不变。
+- `web/ChapterManager.kt`：主链接改用 `fetchHtmlResilient()`；检测到新版阅读页时再取图片列表并合并标题；日志记录最终镜像 host 与图片数量；断点续翻仍按用户原始链接匹配，已取到/已译好的页不失效。
+- `ui/WebExtractActivity.kt`：wnacg 链接先探测可用线路再加载 WebView；显示「正在检测可用线路… / 已自动切换到官方线路：xxx」；主框架加载失败时用应用内错误面板替换系统错误页，禁用「提取本话」直到加载成功，支持重试；允许混合内容。
+- `AndroidManifest.xml`：增加 `android:usesCleartextTraffic="true"`。
+- `app/build.gradle.kts`、`ui/AboutInfo.kt`：版本升到 **1.4.2 / versionCode 7**；包名与签名不变，可直接覆盖安装 v1.4.1，设置与 API Key 不丢。
+- 新增测试 `test/.../web/WnacgSupportTest.kt`（4 个）：新版阅读页识别与镜像同域解析、带尾逗号的 `mReader.initData` 图片列表提取与漫画页尺寸、wnacg 候选地址保留路径/参数且仅对 wnacg 生效、普通域名绝不改写。JVM 单测共 **44/44 通过**；Android Lint **0 errors / 28 warnings**；release 签名 APK 构建成功（68,444,020 字节，约 65.3 MB）；临时联网测试验证 `https://www.wnacg.com/photos-slide-aid-405496.html` → 官方镜像 → 39 张图片 → 第一页 WebP（235,730 字节）下载成功（测试代码未提交）。
+
+**仍需真机确认**：v1.4.2 是在构建机上编译、单测并做联网逻辑验证的；真机上的 VPN 分应用规则、镜像线路在你的运营商下是否可达、内置 WebView 实际加载与登录态、后续 OCR/DeepSeek/阅读页完整链路需要你在手机上再试一次。如果仍然全部线路超时，先看手机浏览器能否打开任一官方镜像，并把 VPN 设置为全局或把译阅喵加入代理。
 
 ### 0. v1.4.1 更新（按使用者反馈：页数上限、续翻、清除键）
 
@@ -91,9 +115,10 @@
 
 | 文件 | 说明 |
 |---|---|
-| `dist\MiaoTranslate-v1.4.1.apk` | **当前版本**：v1.4.1 签名 release APK（68,411,216 字节，约 65.2 MB，Android 11 及以上） |
-| `dist\MiaoTranslate-v1.4.1.apk.sha256` | 当前 APK 校验值（SHA-256：`5CB60E24F3ACB781D9DED2D71B7BBC548B523F1ED07E7A58196816F8CCAE4066`） |
-| `dist\安装与使用说明.txt` | 发给朋友/自己看的安装与使用说明（v1.4.1，含 500 页、断点续翻、清除键与内置浏览器取图） |
+| `dist\MiaoTranslate-v1.4.2.apk` | **当前版本**：v1.4.2 签名 release APK（68,444,020 字节，约 65.3 MB，Android 11 及以上；修复 wnacg 新版阅读页、超时镜像线路与 HTTP 图床） |
+| `dist\MiaoTranslate-v1.4.2.apk.sha256` | 当前 APK 校验值（SHA-256：`E050813F790A4A8877E7FC7DE04C0283133827BA0388715C72A0817771EBD025`） |
+| `dist\MiaoTranslate-v1.4.1.apk` | 上一版 v1.4.1 签名 release APK（保留供回退；与 v1.4.2 同签名，可互相覆盖） |
+| `dist\安装与使用说明.txt` | 发给朋友/自己看的安装与使用说明（更新到 v1.4.2，含 wnacg 超时/VPN 排查与内置浏览器新行为） |
 | `dist\MiaoTranslate-v1.4.0.apk`、`dist\MiaoTranslate-v1.3.0.apk`、`mangatrans-v1.2.0/1.1.0/1.0.0.apk` | 旧版备份，可回退（非必需） |
 | `docs\测试与验收.md` | 构建机已验证项 + 真机验收清单（含 v1.4.1 续翻/500 页/清除键与 v1.4.0 网页整话专项）+ 反馈模板 |
 | `docs\环境改造与卸载.md` | 工具链安装记录、卸载步骤、签名信息 |

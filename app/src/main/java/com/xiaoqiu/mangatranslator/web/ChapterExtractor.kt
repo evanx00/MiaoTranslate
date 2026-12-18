@@ -30,6 +30,8 @@ object ChapterExtractor {
         """(?:www\.)?[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+(?::\d+)?(?:/[^\s<>"']*)?""",
     )
     private val QUOTED_RE = Regex("""(["'])(.*?)\1""")
+    private val READER_ITEM_URL_RE = Regex("""photos-item-aid-\d+\.html""", RegexOption.IGNORE_CASE)
+    private val SLIDE_AID_RE = Regex("""photos-slide-aid-(\d+)\.html""", RegexOption.IGNORE_CASE)
 
     // 懒加载图片真实地址所在的属性（找不到再退回 srcset / src）
     private val LAZY_ATTRS = listOf(
@@ -74,6 +76,51 @@ object ChapterExtractor {
             }
         }
         return ExtractedChapter(title, out.toList())
+    }
+
+    /**
+     * 新版绅士漫画（wnacg / MeiuPic 2.x）的阅读页 `photos-slide-aid-xxx.html` 本身没有
+     * 漫画 <img>：页面脚本会把图片列表地址指向同域的 `photos-item-aid-xxx.html`
+     * （返回 mReader.initData({"page_url":[...]})）。识别出来交给网络层再取一次，
+     * 这类 JS 阅读页才能走“贴链接后台取图”。
+     *
+     * 不是这种阅读页时返回 null，不改变其他网站的解析。
+     */
+    fun readerDataUrl(html: String, pageUrl: String): String? {
+        if (html.isBlank() && pageUrl.isBlank()) return null
+        val looksLikeReader = html.contains("mReader") || pageUrl.contains("photos-slide-aid-", ignoreCase = true)
+        if (!looksLikeReader) return null
+        val direct = READER_ITEM_URL_RE.find(html)?.value
+        if (direct != null) {
+            val withLeadingSlash = if (direct.startsWith("/")) direct else "/$direct"
+            return normalizeUrl(withLeadingSlash, pageUrl)
+        }
+        val aid = SLIDE_AID_RE.find(pageUrl)?.groupValues?.getOrNull(1)
+            ?: SLIDE_AID_RE.find(html)?.groupValues?.getOrNull(1)
+            ?: return null
+        return normalizeUrl("/photos-item-aid-$aid.html", pageUrl)
+    }
+
+    /**
+     * 解析 `photos-item-aid-xxx.html` 返回的纯 JavaScript 文本
+     * （`mReader.initData({"page_url":[...]})`，末尾带逗号，不是严格 JSON）。
+     * 这类响应没有 <script> 外壳，不能按 HTML DOM 的 script 节点来取。
+     */
+    fun extractReaderDataImages(rawJs: String, pageUrl: String): List<String> {
+        if (rawJs.isBlank()) return emptyList()
+        val text = rawJs.replace("\\/", "/")
+            .replace("\\u002F", "/", ignoreCase = true)
+            .replace("\\u0026", "&", ignoreCase = true)
+        val out = LinkedHashSet<String>()
+        for (match in QUOTED_RE.findAll(text)) {
+            val value = match.groupValues[2].trim()
+            if (value.length < 8 || value.length > 2048) continue
+            if (!value.contains("/")) continue
+            if (!IMAGE_EXT_RE.containsMatchIn(value)) continue
+            if (isPlaceholderUrl(value)) continue
+            addCandidate(out, value, pageUrl)
+        }
+        return out.toList()
     }
 
     /** 将网页里的相对地址解析为绝对 http(s) 地址；data:/blob:/javascript: 返回 null。 */
