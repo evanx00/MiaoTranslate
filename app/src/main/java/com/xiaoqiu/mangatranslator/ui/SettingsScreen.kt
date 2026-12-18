@@ -265,20 +265,24 @@ fun SettingsScreen(onBack: () -> Unit) {
 
             SectionCard("缓存与隐私") {
                 Text(
-                    text = "截图与翻译结果只保存在应用缓存目录，最多保留最近 12 条，不参与系统备份；清空后不影响设置与 Key。",
+                    text = "截图、网页整话的图片与翻译结果只保存在应用缓存目录（单屏结果最多保留最近 12 条、整话最多保留最近 4 话），不参与系统备份；清空后不影响设置与 Key。",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
                 OutlinedButton(
                     onClick = {
                         scope.launch {
-                            withContext(Dispatchers.IO) { runCatching { app.runStore.clear() } }
-                            message = "已清空截图与结果缓存"
+                            runCatching { app.chapterManager.cancel() }
+                            withContext(Dispatchers.IO) {
+                                runCatching { app.runStore.clear() }
+                                runCatching { app.chapterStore.clear() }
+                            }
+                            message = "已清空截图、整话图片与结果缓存"
                         }
                     },
                     modifier = Modifier.fillMaxWidth(),
                 ) {
-                    Text("清空截图与结果缓存")
+                    Text("清空截图、整话与结果缓存")
                 }
                 OutlinedButton(
                     onClick = {
@@ -316,7 +320,7 @@ fun SettingsScreen(onBack: () -> Unit) {
                     color = Color(0xFFFFDAD2),
                 )
                 Text(
-                    text = "安卓屏幕悬浮漫画翻译工具：悬浮球截屏翻译 / 相册与长图整张翻译 / 框选补译 / 原文译文对照。\n" + AboutInfo.PRIVACY,
+                    text = "安卓屏幕悬浮漫画翻译工具：网页整话后台取图翻译（不剧透）/ 悬浮球截屏翻译 / 相册与长图整张翻译 / 框选补译 / 原文译文对照。\n" + AboutInfo.PRIVACY,
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )

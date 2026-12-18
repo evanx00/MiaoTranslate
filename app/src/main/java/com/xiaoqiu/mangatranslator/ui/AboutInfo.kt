@@ -8,7 +8,7 @@ import android.content.Context
 object AboutInfo {
     const val APP_NAME = "译阅喵"
     const val APP_NAME_EN = "MiaoTranslate"
-    const val VERSION = "1.3.0"
+    const val VERSION = "1.4.0"
     const val AUTHOR = "雪澌"
     const val AI_NAME = "小依（AI）"
     const val EMAIL = "3091752783q@gmail.com"
@@ -18,7 +18,7 @@ object AboutInfo {
             "如果你是通过付费购买得到的，说明你被骗了，请发邮件联系作者。"
 
     const val PRIVACY =
-        "截图只在本机处理，只有识别出的文字会发给 DeepSeek 翻译；翻译结果仅供个人阅读学习，请支持正版漫画。"
+        "截图、网页整话取到的图片与翻译结果只在本机处理/缓存，只有识别出的文字会发给 DeepSeek 翻译；翻译结果仅供个人阅读学习，请支持正版漫画。"
 
     fun copyEmail(context: Context): Boolean = runCatching {
         val clipboard = context.getSystemService(ClipboardManager::class.java)

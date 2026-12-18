@@ -41,6 +41,7 @@ fun HomeScreen(
     ballRunning: Boolean,
     onOpenOnboarding: () -> Unit,
     onOpenSettings: () -> Unit,
+    onOpenWebChapter: () -> Unit,
     onPickImage: () -> Unit,
     onStartBall: () -> Unit,
     onStopBall: () -> Unit,
@@ -82,10 +83,40 @@ fun HomeScreen(
             }
             Column {
                 Text(
-                    text = "点一下悬浮球翻当前屏；长按自动滚屏翻长图",
+                    text = "网页整话一次译好、从第一页读；也可以点悬浮球翻当前屏、长按滚屏翻长图",
                     style = MaterialTheme.typography.bodyLarge,
                     color = MaterialTheme.colorScheme.onBackground,
                 )
+            }
+
+            // 网页整话模式（新）：贴链接后台取图，不先把原图滚给用户看
+            Surface(
+                shape = RoundedCornerShape(20.dp),
+                color = MaterialTheme.colorScheme.primaryContainer,
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Column(
+                    modifier = Modifier.padding(18.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Text(
+                        text = "网页整话翻译 · 不剧透",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.onPrimaryContainer,
+                    )
+                    Text(
+                        text = "贴入漫画章节的网页链接：后台直接取图 → 整话批量翻译 → 从第 1 页开始读译文，不用先眼睁睁滚过一遍原图。",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onPrimaryContainer,
+                    )
+                    Button(
+                        onClick = onOpenWebChapter,
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Text("打开网页整话模式")
+                    }
+                }
             }
 
             // 状态卡片
@@ -198,6 +229,7 @@ fun HomeScreen(
                     StepRow("4", "看完点「返回」，回到原来的页面继续翻页")
                     StepRow("5", "长图·方式一：长按悬浮球 → 自动向下滚动采集并整张翻译（到页底/上限会自动停）")
                     StepRow("6", "长图·方式二：系统长截屏或保存长图 → 点「相册/长图翻译」或分享给「译阅喵」")
+                    StepRow("7", "网页整话·不剧透：点上面「网页整话翻译」→ 贴章节链接；需要登录的网页用「用内置浏览器取图」")
                     Text(
                         text = "结果页按钮 4 秒后会自动隐藏（点空白处可显示/隐藏），不再挡住译文；点译文块可看原文；漏译的小字/艺术字可以点右上角「补译」框选。悬浮球闲置会变淡，点一下恢复。\n遇到黑屏说明该页面禁止截屏，请改用浏览器网页版或相册/分享。",
                         style = MaterialTheme.typography.bodySmall,

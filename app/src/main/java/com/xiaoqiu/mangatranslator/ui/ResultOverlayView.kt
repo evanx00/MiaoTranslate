@@ -13,6 +13,7 @@ import android.view.MotionEvent
 import android.view.ScaleGestureDetector
 import android.view.View
 import com.xiaoqiu.mangatranslator.render.OverlayItem
+import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.min
 
@@ -83,6 +84,9 @@ class ResultOverlayView @JvmOverloads constructor(
 
     var onSelectionFinished: ((RectF) -> Unit)? = null
 
+    /** 整话阅读模式：未放大时水平快滑翻页。forward=true 表示下一页（向左滑）。 */
+    var onPageFlip: ((forward: Boolean) -> Unit)? = null
+
     private var selStartX = 0f
     private var selStartY = 0f
     private var selectionRect: RectF? = null
@@ -116,6 +120,14 @@ class ResultOverlayView @JvmOverloads constructor(
             clampPan()
             invalidate()
             return true
+        }
+
+        override fun onFling(e1: MotionEvent?, e2: MotionEvent, velocityX: Float, velocityY: Float): Boolean {
+            if (zoom <= 1.01f && abs(velocityX) >= 900f && abs(velocityX) > abs(velocityY) * 1.6f) {
+                onPageFlip?.invoke(velocityX < 0)
+                return true
+            }
+            return false
         }
 
         override fun onSingleTapConfirmed(e: MotionEvent): Boolean {

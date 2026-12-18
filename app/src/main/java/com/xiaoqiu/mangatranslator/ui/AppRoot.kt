@@ -46,6 +46,7 @@ import com.xiaoqiu.mangatranslator.overlay.FloatingBallService
 import com.xiaoqiu.mangatranslator.util.AppLog
 import com.xiaoqiu.mangatranslator.util.ImageUtils
 import com.xiaoqiu.mangatranslator.util.friendlyMessage
+import com.xiaoqiu.mangatranslator.web.ChapterExtractor
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.filterNotNull
@@ -58,6 +59,8 @@ fun AppRoot(
     onNavConsumed: () -> Unit,
     sharedImages: Flow<Uri?>,
     onSharedImageConsumed: () -> Unit,
+    sharedTexts: Flow<String?>,
+    onSharedTextConsumed: () -> Unit,
 ) {
     val context = LocalContext.current
     val app = context.applicationContext as MangaTransApp
@@ -66,6 +69,8 @@ fun AppRoot(
 
     var screenName by rememberSaveable { mutableStateOf(MainNav.HOME.name) }
     val screen = MainNav.entries.firstOrNull { it.name == screenName } ?: MainNav.HOME
+    var webPrefill by remember { mutableStateOf<String?>(null) }
+    var webUrlDraft by rememberSaveable { mutableStateOf("") }
 
     var resumeTick by remember { mutableIntStateOf(0) }
     var permissionTick by remember { mutableIntStateOf(0) }
@@ -145,6 +150,19 @@ fun AppRoot(
             onSharedImageConsumed()
         }
     }
+    LaunchedEffect(Unit) {
+        sharedTexts.filterNotNull().collect { text ->
+            val normalized = ChapterExtractor.normalizeUserInput(text)
+            if (normalized != null) {
+                webUrlDraft = normalized
+                webPrefill = normalized
+                screenName = MainNav.WEB.name
+            } else {
+                errorMessage = "分享的文本里没有网页链接。要翻译图片请直接分享图片给译阅喵。"
+            }
+            onSharedTextConsumed()
+        }
+    }
 
     when (screen) {
         MainNav.HOME -> HomeScreen(
@@ -153,6 +171,9 @@ fun AppRoot(
             ballRunning = ballRunning,
             onOpenOnboarding = { navigate(MainNav.ONBOARDING) },
             onOpenSettings = { navigate(MainNav.SETTINGS) },
+            onOpenWebChapter = {
+                navigate(MainNav.WEB)
+            },
             onPickImage = {
                 photoPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
             },
@@ -188,6 +209,20 @@ fun AppRoot(
         )
 
         MainNav.SETTINGS -> SettingsScreen(onBack = { navigate(MainNav.HOME) })
+
+        MainNav.WEB -> WebChapterScreen(
+            initialUrl = webPrefill,
+            urlDraft = webUrlDraft,
+            onUrlDraftChange = { webUrlDraft = it },
+            apiKeyPresent = apiKeyPresent,
+            onPrefillConsumed = { webPrefill = null },
+            onBack = { navigate(MainNav.HOME) },
+            onOpenSettings = { navigate(MainNav.SETTINGS) },
+            onOpenReader = { chapterId, notice ->
+                runCatching { context.startActivity(ChapterReaderActivity.intent(context, chapterId, notice)) }
+                    .onFailure { errorMessage = "打开阅读页失败：${it.friendlyMessage()}" }
+            },
+        )
     }
 
     if (processing) {

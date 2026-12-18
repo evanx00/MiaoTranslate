@@ -11,12 +11,13 @@ import androidx.activity.enableEdgeToEdge
 import com.xiaoqiu.mangatranslator.ui.theme.MangaTransTheme
 import kotlinx.coroutines.flow.MutableStateFlow
 
-enum class MainNav { HOME, ONBOARDING, SETTINGS }
+enum class MainNav { HOME, ONBOARDING, SETTINGS, WEB }
 
 class MainActivity : ComponentActivity() {
 
     private val navRequests = MutableStateFlow<MainNav?>(null)
     private val sharedImages = MutableStateFlow<Uri?>(null)
+    private val sharedTexts = MutableStateFlow<String?>(null)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -32,6 +33,8 @@ class MainActivity : ComponentActivity() {
                     onNavConsumed = { navRequests.value = null },
                     sharedImages = sharedImages,
                     onSharedImageConsumed = { sharedImages.value = null },
+                    sharedTexts = sharedTexts,
+                    onSharedTextConsumed = { sharedTexts.value = null },
                 )
             }
         }
@@ -46,7 +49,15 @@ class MainActivity : ComponentActivity() {
     private fun handleIntent(intent: Intent?) {
         if (intent == null) return
         if (intent.action == Intent.ACTION_SEND) {
-            extractSharedImage(intent)?.let { sharedImages.value = it }
+            val type = intent.type.orEmpty()
+            val text = intent.getStringExtra(Intent.EXTRA_TEXT)
+                ?: intent.clipData?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.text?.toString()
+            val image = extractSharedImage(intent)
+            if (type.startsWith("text/") || (image == null && !text.isNullOrBlank())) {
+                if (!text.isNullOrBlank()) sharedTexts.value = text
+            } else if (image != null) {
+                sharedImages.value = image
+            }
         }
         when (intent.getStringExtra(EXTRA_NAV)) {
             NAV_ONBOARDING -> navRequests.value = MainNav.ONBOARDING
