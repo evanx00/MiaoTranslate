@@ -193,6 +193,19 @@ fun WebChapterScreen(
                         placeholder = { Text("https://… 漫画章节页") },
                         singleLine = true,
                         enabled = jobState !is ChapterJobState.Working,
+                        trailingIcon = {
+                            if (url.isNotEmpty()) {
+                                TextButton(
+                                    onClick = {
+                                        onUrlDraftChange("")
+                                        inputMessage = null
+                                    },
+                                    enabled = jobState !is ChapterJobState.Working,
+                                ) {
+                                    Text("清除", style = MaterialTheme.typography.labelMedium)
+                                }
+                            }
+                        },
                     )
                     if (!apiKeyPresent) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -209,7 +222,7 @@ fun WebChapterScreen(
                         enabled = jobState !is ChapterJobState.Working && url.isNotBlank(),
                         modifier = Modifier.fillMaxWidth(),
                     ) {
-                        Text(if (jobState is ChapterJobState.Working) "正在后台处理…" else "开始整话翻译（后台取图）")
+                        Text(if (jobState is ChapterJobState.Working) "正在后台处理…" else "开始 / 继续整话翻译（后台取图）")
                     }
                     OutlinedButton(
                         onClick = { startWebExtract() },
@@ -291,12 +304,12 @@ private fun WebWorkingCard(state: ChapterJobState.Working, onCancel: () -> Unit)
                 LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
             }
             Text(
-                text = "取图和翻译都在后台进行，不会把原图一页页滚给你看。全部译完后会自动从第 1 页打开译文阅读（离开了这个页面，回来时也会自动打开）；中途回首页任务也会继续。翻译期间尽量不要锁屏或让译阅喵在后台被系统清理，否则需要重新开始。",
+                text = "取图和翻译都在后台进行，不会把原图一页页滚给你看。每取到一页、每译完一页/一批都会自动保存进度；暂停、退出页面或 App 被系统回收后，再用同一个链接点「开始 / 继续」就会接着处理未完成的页，已经取好/译好的页不会重做。全部译完后会自动从第 1 页打开译文阅读。",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
             OutlinedButton(onClick = onCancel, modifier = Modifier.fillMaxWidth()) {
-                Text("取消这次整话翻译")
+                Text("暂停（保留进度，之后可继续）")
             }
         }
     }
@@ -328,6 +341,11 @@ private fun WebErrorCard(
                 color = MaterialTheme.colorScheme.primary,
             )
             Text(text = message, style = MaterialTheme.typography.bodyMedium)
+            Text(
+                text = "如果之前已经取到或译好了一部分，进度会保留；用同一个链接再点「开始 / 继续」会从断点接着做，不会从头重来。",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 if (apiKeyPresent && !keyIssue) {
                     Button(onClick = onRetry) { Text("重试") }
@@ -362,6 +380,7 @@ private fun WebInfoCard() {
             WebStepRow("1", "后台读取网页并下载这一话的漫画图片（不显示原图、不滚动页面）")
             WebStepRow("2", "逐页本地 OCR 识别文字，再把文字按批发给 DeepSeek 翻译（图片不上传）")
             WebStepRow("3", "译完从第 1 页开始读：翻页、双指缩放、点译文块看原文；失败页可单独重试")
+            WebStepRow("4", "进度自动保存：暂停/退出/被系统回收后，再用同一链接点开始会接着未完成的页继续；已取好、已译好的页不重做（本地已有整话缓存时直接打开）")
             Text(
                 text = "能翻什么网页 / 限制",
                 style = MaterialTheme.typography.titleSmall,
@@ -372,7 +391,7 @@ private fun WebInfoCard() {
                 text = "· 适合公开可访问的漫画章节页，或需要登录但能在内置浏览器里正常打开的网页。\n" +
                     "· 每话最多取 $MAX_CHAPTER_PAGES 页；只支持普通图片，不支持加密流、DRM、纯 Canvas 绘制的图片。\n" +
                     "· 不同网站页面结构不同，自动取图不保证每个站都成功；取不到时会提示你用「内置浏览器取图」，提取时会带上那时网页里的登录状态和来源页。\n" +
-                    "· 只有 OCR 识别出的文字会发给 DeepSeek；图片只保存在本机缓存。",
+                    "· 只有 OCR 识别出的文字会发给 DeepSeek；图片与进度保存在应用私有存储（不是系统可清理的缓存），已译完的保留最近 4 话，未完成的进度会一直保留到清空缓存。",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )

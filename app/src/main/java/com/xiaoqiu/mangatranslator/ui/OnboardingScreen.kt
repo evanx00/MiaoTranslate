@@ -142,7 +142,7 @@ fun OnboardingScreen(
                 modifier = Modifier.fillMaxWidth(),
             ) {
                 Text(
-                    text = "隐私说明：截图只保存在本机缓存，不会上传；只有 OCR 识别出的文字会发送到 DeepSeek 用于翻译。API Key 用系统密钥库加密保存在本机。翻译结果仅供个人阅读，请支持正版漫画。",
+                    text = "隐私说明：截图、网页整话取到的图片与翻译结果只保存在本机，不会上传；只有 OCR 识别出的文字会发送到 DeepSeek 用于翻译。API Key 用系统密钥库加密保存在本机。翻译结果仅供个人阅读，请支持正版漫画。",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.padding(14.dp),

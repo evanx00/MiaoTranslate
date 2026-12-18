@@ -239,7 +239,7 @@ fun HomeScreen(
             }
 
             Text(
-                text = "截图只保存在本机缓存，不会上传；只有 OCR 识别出的文字会发给 DeepSeek 翻译。翻译结果仅供个人阅读，请支持正版。",
+                text = "截图、网页整话取到的图片与翻译结果只保存在本机，不会上传；只有 OCR 识别出的文字会发给 DeepSeek 翻译。翻译结果仅供个人阅读，请支持正版。",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )

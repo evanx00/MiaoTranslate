@@ -22,6 +22,8 @@ data class ChapterPage(
     val status: String = PAGE_STATUS_PENDING,
     val blocks: List<RunBlock> = emptyList(),
     val error: String? = null,
+    /** 这张页图在章节网页里的原始地址，用于同一链接续翻时跳过已经取好的图片。 */
+    val imageUrl: String? = null,
 )
 
 /**
@@ -35,4 +37,6 @@ data class ChapterRecord(
     val sourceUrl: String,
     val sourceLanguage: String,
     val pages: List<ChapterPage> = emptyList(),
+    /** 用户最初贴入的链接（网页可能跳转，和最终 sourceUrl 一起用于匹配续翻进度）。 */
+    val requestedUrl: String? = null,
 )

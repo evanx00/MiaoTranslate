@@ -265,7 +265,7 @@ fun SettingsScreen(onBack: () -> Unit) {
 
             SectionCard("缓存与隐私") {
                 Text(
-                    text = "截图、网页整话的图片与翻译结果只保存在应用缓存目录（单屏结果最多保留最近 12 条、整话最多保留最近 4 话），不参与系统备份；清空后不影响设置与 Key。",
+                    text = "截图与单屏翻译结果保存在应用缓存目录（最多保留最近 12 条）；网页整话的图片与进度保存在应用私有存储（不是系统缓存），已译完的整话保留最近 4 话，未完成的进度会保留到清空缓存，方便同一链接续翻；均不参与系统备份，清空后不影响设置与 Key。",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )

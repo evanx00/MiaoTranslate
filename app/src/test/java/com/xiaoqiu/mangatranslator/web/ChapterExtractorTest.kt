@@ -110,6 +110,26 @@ class ChapterExtractorTest {
     }
 
     @Test
+    fun canonicalUrl_normalizesForResumeMatching() {
+        assertEquals(
+            "https://example.com/manga/ch1",
+            ChapterExtractor.canonicalUrl("HTTPS://Example.COM/manga/ch1/#top"),
+        )
+        assertEquals(
+            "https://example.com/manga/ch1?a=1",
+            ChapterExtractor.canonicalUrl("https://example.com/manga/ch1/?a=1#frag"),
+        )
+        assertEquals(
+            "https://example.com/x",
+            ChapterExtractor.canonicalUrl("https://example.com:443/x"),
+        )
+        assertEquals(
+            "http://example.com:8080/a/b",
+            ChapterExtractor.canonicalUrl("http://example.com:8080/a/b/"),
+        )
+    }
+
+    @Test
     fun pickLargestFromSrcset_byWidthAndDensity() {
         assertEquals(
             "/a-1200.jpg",

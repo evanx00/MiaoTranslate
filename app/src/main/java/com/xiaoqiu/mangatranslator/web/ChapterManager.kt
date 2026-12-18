@@ -34,8 +34,9 @@ import java.net.URI
 import java.util.Locale
 import java.util.UUID
 
-const val MAX_CHAPTER_PAGES = 80
-private const val MAX_CANDIDATE_SCAN = 160
+/** 单话最多页数：支持 200～300 页的长章节（含重试/续翻余量）。 */
+const val MAX_CHAPTER_PAGES = 500
+private const val MAX_CANDIDATE_SCAN = 1200
 private const val KEEP_CHAPTERS = 4
 
 sealed interface ChapterJobState {
@@ -72,11 +73,12 @@ private data class PageOcr(
  * 网页整话模式的总调度（Application 级单例，切换页面/转屏不丢任务）：
  *
  * 1. 后台读取网页并提取这一话的图片地址（不把原图显示给用户）；
- * 2. 后台下载图片 → 逐张筛掉图标/广告 → 规范化存到本地缓存；
- * 3. 逐页本地 OCR，记下每页文字块并落盘；
- * 4. 把相邻几页的文字块合并成不超过单次上限的批次发给 DeepSeek（更省请求、上下文更连贯），
- *    逐页写回翻译结果并落盘；
- * 5. 全部处理完进入 Done，UI 从阅读页第 1 页开始展示译文覆盖。
+ * 2. 同一个链接如果本地已有整话记录，就复用它：已取好的图片不重下、已译好的页不重译，
+ *    只补新出现的图片页和未完成的页（暂停、中断、App 被系统回收后都能接着做）；
+ * 3. 后台下载图片 → 逐张筛掉图标/广告 → 规范化存到应用私有存储；
+ * 4. 逐页本地 OCR，每页识别完立刻落盘；
+ * 5. 把相邻几页合并成小批次（≤4 页/60 块/5000 字）发给 DeepSeek，逐批写回落盘；
+ * 6. 全部处理完进入 Done，UI 从阅读页第 1 页开始展示译文覆盖。
  *
  * 阅读页只读取当前页的位图，绝不会提前把后面的原图展示出来。
  */
@@ -94,7 +96,7 @@ class ChapterManager(
     private var job: Job? = null
     private var generation = 0
 
-    /** 直接贴网页链接：后台直接取图（无需打开网页、不剧透）。 */
+    /** 直接贴网页链接：后台直接取图（无需打开网页、不剧透）；同一链接自动续翻。 */
     fun startFromUrl(rawUrl: String) {
         val url = ChapterExtractor.normalizeUserInput(rawUrl)
         if (url == null) {
@@ -127,10 +129,11 @@ class ChapterManager(
         }
         val cleanTitle = title?.trim().orEmpty().take(80).ifBlank { hostOf(base) }
         launchImport("正在后台取图…") { gen ->
-            importCandidates(clean, base, cleanTitle, cookieProvider, userAgent, gen)
+            importCandidates(clean, base, cleanTitle, cookieProvider, userAgent, gen, requestedUrl = base)
         }
     }
 
+    /** 暂停当前整话任务：已经取到/识别/译好的页都会保留，之后同一链接再开始会从断点继续。 */
     fun cancel() {
         generation++
         job?.cancel()
@@ -152,9 +155,9 @@ class ChapterManager(
      */
     suspend fun retryPage(chapterId: String, pageNumber: Int): ChapterRecord = withContext(Dispatchers.IO) {
         val record = store.loadRecord(chapterId)
-            ?: throw UserFacingException("这一话的缓存已经失效，请重新翻译这个网页")
+            ?: throw UserFacingException("这一话的记录已经失效，请重新翻译这个网页")
         val idx = record.pages.indexOfFirst { it.index == pageNumber }
-        if (idx < 0) throw UserFacingException("找不到这一页，可能缓存已更新")
+        if (idx < 0) throw UserFacingException("找不到这一页，可能记录已更新")
         val page = record.pages[idx]
         val source = SourceLanguage.fromCode(record.sourceLanguage)
         val updatedPage = if (page.blocks.any { it.original.isNotBlank() }) {
@@ -230,18 +233,34 @@ class ChapterManager(
         val title = extracted.title?.trim().orEmpty().take(80).ifBlank { hostOf(page.finalUrl) }
         AppLog.i("Chapter", "html fetched images=${extracted.images.size}")
         if (extracted.images.isEmpty()) {
+            // 网页这次没提取到图片（例如登录过期/网站改版），但本地已有这一话的进度：
+            // 仍然用已有图片继续做没完成的页，或者直接打开已译好的缓存。
+            val cached = store.findRecordByUrl(page.finalUrl, url)
+            if (cached != null && cached.pages.isNotEmpty()) {
+                AppLog.i("Chapter", "no images extracted; resume cached chapter=${cached.chapterId} pages=${cached.pages.size}")
+                return importCandidates(
+                    candidates = cached.pages.mapNotNull { it.imageUrl },
+                    pageUrl = page.finalUrl,
+                    title = cached.title.ifBlank { title },
+                    cookieProvider = null,
+                    userAgent = null,
+                    gen = gen,
+                    requestedUrl = url,
+                )
+            }
             throw UserFacingException(
                 "这个网页里没找到漫画图片：可能需要登录、页面是脚本动态加载的，或图片被加密。" +
                     "可以改用「用内置浏览器取图」：在里面打开并登录后，再点「提取本话」。",
             )
         }
         return importCandidates(
-            extracted.images,
-            page.finalUrl,
-            title,
+            candidates = extracted.images,
+            pageUrl = page.finalUrl,
+            title = title,
             cookieProvider = null,
             userAgent = null,
             gen = gen,
+            requestedUrl = url,
         )
     }
 
@@ -252,27 +271,63 @@ class ChapterManager(
         cookieProvider: ((String) -> String?)?,
         userAgent: String?,
         gen: Int,
+        requestedUrl: String?,
     ): ImportOutcome {
         ensureKey()
-        val chapterId = UUID.randomUUID().toString().replace("-", "").take(12)
-        val source = settings.sourceLanguage
+        val requested = requestedUrl?.trim().takeIf { !it.isNullOrEmpty() } ?: pageUrl
+        val existing = store.findRecordByUrl(pageUrl, requested)
+        val resumed = existing != null
+        val chapterId = existing?.chapterId ?: UUID.randomUUID().toString().replace("-", "").take(12)
+        var record: ChapterRecord = if (existing != null) {
+            existing.copy(
+                sourceUrl = pageUrl,
+                requestedUrl = existing.requestedUrl ?: requested,
+                title = existing.title.ifBlank { title },
+            )
+        } else {
+            ChapterRecord(
+                chapterId = chapterId,
+                createdAt = System.currentTimeMillis(),
+                title = title,
+                sourceUrl = pageUrl,
+                sourceLanguage = settings.sourceLanguage.code,
+                pages = emptyList(),
+                requestedUrl = requested,
+            )
+        }
+        val source = SourceLanguage.fromCode(record.sourceLanguage)
         val highQuality = settings.ocrHighQuality
-        store.prepare(chapterId)
+        val pagesBefore = record.pages.size
+        val doneBefore = record.pages.count { ChapterResume.isDone(it) }
+        if (resumed) {
+            AppLog.i("Chapter", "resume chapter=$chapterId pages=$pagesBefore done=$doneBefore")
+            progress(gen, "已找到上次进度：共 $pagesBefore 页（已完成 $doneBefore 页），正在检查新图片…")
+        }
 
         val scanList = candidates.distinct().take(MAX_CANDIDATE_SCAN)
-        val pageMeta = ArrayList<ChapterPage>()
+        // 按「域名 + 路径」匹配已保存的页图：CDN 链接的签名/时间戳查询参数变了也能认出是同一张
+        val knownImageKeys = record.pages.mapNotNull { it.imageUrl }.map { ChapterResume.imageKey(it) }.toMutableSet()
         var truncated = false
         try {
-            // 1) 后台下载 + 筛选 + 规范化保存（不展示原图）
+            store.prepare(chapterId)
+            if (existing != null && record != existing) {
+                // 把最新的最终地址/最初链接写回，后续同样的链接能继续匹配
+                store.saveRecord(record)
+            }
+
+            // 1) 后台下载新页：已经在记录里的图片地址直接跳过（续翻不重下）；每取到一页就落盘
             for ((ci, candidate) in scanList.withIndex()) {
-                if (pageMeta.size >= MAX_CHAPTER_PAGES) {
+                currentCoroutineContext().ensureActive()
+                val key = ChapterResume.imageKey(candidate)
+                if (key in knownImageKeys) continue
+                if (record.pages.size >= MAX_CHAPTER_PAGES) {
                     truncated = true
                     break
                 }
-                currentCoroutineContext().ensureActive()
+                val head = if (resumed) "已接着上次进度（已有 ${record.pages.size} 页）· " else ""
                 progress(
                     gen,
-                    "正在后台取图：已取到 ${pageMeta.size} 页（检查第 ${ci + 1}/${scanList.size} 张）…",
+                    "${head}正在后台取图：已有 ${record.pages.size} 页（检查第 ${ci + 1}/${scanList.size} 张）…",
                     ci + 1,
                     scanList.size,
                 )
@@ -304,7 +359,7 @@ class ChapterManager(
                     bmp.recycle()
                     continue
                 }
-                val index = pageMeta.size + 1
+                val index = record.pages.size + 1
                 val fileName = String.format(Locale.US, "page_%03d.jpg", index)
                 try {
                     store.savePageJpeg(chapterId, fileName, bmp)
@@ -313,38 +368,33 @@ class ChapterManager(
                     throw UserFacingException("保存页面图片失败，请检查手机存储空间", t)
                 }
                 bmp.recycle()
-                pageMeta.add(
-                    ChapterPage(
+                record = record.copy(
+                    pages = record.pages + ChapterPage(
                         index = index,
                         imageFile = "pages/$fileName",
                         width = w,
                         height = h,
                         status = PAGE_STATUS_PENDING,
+                        imageUrl = candidate,
                     ),
                 )
+                knownImageKeys.add(key)
+                store.saveRecord(record)
             }
 
-            if (pageMeta.isEmpty()) {
+            if (record.pages.isEmpty()) {
                 throw UserFacingException(
                     "这个网页里没能取到可用的漫画图片（可能是登录墙、占位图或图片被加密）。" +
                         "可以改用「用内置浏览器取图」打开并登录后再提取。",
                 )
             }
 
-            var record = ChapterRecord(
-                chapterId = chapterId,
-                createdAt = System.currentTimeMillis(),
-                title = title,
-                sourceUrl = pageUrl,
-                sourceLanguage = source.code,
-                pages = pageMeta,
-            )
-            store.saveRecord(record)
-
-            // 2) 逐页本地 OCR。识别结果（原文块与坐标）先写进记录，翻译阶段只再发文字。
-            for (page in pageMeta) {
+            // 2) 逐页本地 OCR：已译好的页、已存过 OCR 文字块的页都跳过；每页做完立刻落盘
+            val snapshot = record.pages.toList()
+            for (page in snapshot) {
                 currentCoroutineContext().ensureActive()
-                progress(gen, "正在识别第 ${page.index}/${pageMeta.size} 页…", page.index, pageMeta.size)
+                if (!ChapterResume.needsOcr(page)) continue
+                progress(gen, "正在识别第 ${page.index}/${record.pages.size} 页…", page.index, record.pages.size)
                 val ocr = loadAndOcr(chapterId, page, source, highQuality)
                 val processed = when {
                     ocr.failure != null -> page.copy(
@@ -369,8 +419,8 @@ class ChapterManager(
                 store.saveRecord(record)
             }
 
-            // 3) 把相邻页合并成小批次翻译：每批尽量不超过单次 60 块 / 5000 字，最多 4 页。
-            val pending = record.pages.filter { it.status == PAGE_STATUS_PENDING && it.blocks.isNotEmpty() }
+            // 3) 只把还没译好的页合并成小批次翻译（≤4 页 / 60 块 / 5000 字），已译好的页不重发
+            val pending = record.pages.filter { ChapterResume.needsTranslation(it) }
             val groups = ChapterBatching.plan(pending)
             var consecutiveFailedPages = 0
             for (group in groups) {
@@ -450,22 +500,30 @@ class ChapterManager(
                 }
             }
 
-            val failedCount = record.pages.count {
-                it.status == RUN_STATUS_TRANSLATION_FAILED || it.status == PAGE_STATUS_FAILED
-            }
+            val failedCount = record.pages.count { ChapterResume.isFailed(it) }
+            val totalPages = record.pages.size
+            val allDoneBefore = existing != null && existing.pages.isNotEmpty() &&
+                existing.pages.all { ChapterResume.isDone(it) } && totalPages == existing.pages.size
             val notices = ArrayList<String>()
+            if (resumed) {
+                notices.add(
+                    if (allDoneBefore) "这一话之前已经译好，直接打开缓存，没有重复翻译"
+                    else "已接着上次的进度完成",
+                )
+            }
             if (truncated) notices.add("图片较多，本次只取了前 $MAX_CHAPTER_PAGES 页")
-            if (failedCount > 0) notices.add("有 $failedCount 页没翻译成功，可在阅读页点「重试本页」")
-            AppLog.i("Chapter", "import done chapter=$chapterId pages=${record.pages.size} failed=$failedCount truncated=$truncated")
+            if (failedCount > 0) notices.add("有 $failedCount 页没翻译成功，可在阅读页点「重试本页」，或之后用同一链接继续")
+            AppLog.i("Chapter", "import done chapter=$chapterId pages=$totalPages failed=$failedCount resumed=$resumed")
             store.cleanup(keep = KEEP_CHAPTERS, activeId = chapterId)
             return ImportOutcome(
                 chapterId = chapterId,
-                title = title,
-                pageCount = record.pages.size,
+                title = record.title.ifBlank { title },
+                pageCount = totalPages,
                 notice = notices.joinToString("；").ifBlank { null },
             )
         } catch (t: Throwable) {
-            store.delete(chapterId)
+            // 关键：只有一页都没取到的新章节才清理；已经取到/译好的进度必须保留，供同一链接续翻。
+            if (record.pages.isEmpty()) runCatching { store.delete(chapterId) }
             throw t
         }
     }

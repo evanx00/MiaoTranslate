@@ -5,21 +5,25 @@ import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
+import com.xiaoqiu.mangatranslator.web.ChapterExtractor
+import com.xiaoqiu.mangatranslator.web.ChapterResume
 import kotlinx.serialization.json.Json
 import java.io.File
 import java.io.FileOutputStream
 
 /**
- * 整话模式的本地缓存：
- * cacheDir/chapters/<chapterId>/record.json
- * cacheDir/chapters/<chapterId>/pages/page_001.jpg ...
+ * 整话模式的本地存储：
+ * filesDir/chapters/<chapterId>/record.json
+ * filesDir/chapters/<chapterId>/pages/page_001.jpg ...
  *
- * 和单屏翻译一样只落在应用私有缓存里；系统/用户清缓存后需重新翻译。
+ * 放在应用私有 filesDir（不是系统可随时回收的 cacheDir），这样 200～300 页的长章节
+ * 取到一半/译到一半时，暂停、退到后台甚至进程被系统回收后，再用同一链接打开还能接着做。
+ * 只能在设置里「清空截图、整话与结果缓存」或卸载 App 时删除。
  */
 class ChapterStore(context: Context) {
 
     private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true; isLenient = true }
-    private val root = File(context.cacheDir, "chapters")
+    private val root = File(context.filesDir, "chapters")
 
     fun chapterDir(chapterId: String): File = File(root, chapterId)
 
@@ -77,6 +81,24 @@ class ChapterStore(context: Context) {
         null
     }
 
+    /** 列出本地保存的所有整话记录（按创建时间从新到旧）。 */
+    fun listRecords(): List<ChapterRecord> {
+        val dirs = root.listFiles()?.filter { it.isDirectory } ?: return emptyList()
+        return dirs.mapNotNull { dir -> loadRecord(dir.name) }.sortedByDescending { it.createdAt }
+    }
+
+    /**
+     * 按章节网页链接找回之前的整话记录（包括未完成的进度），
+     * 匹配最终地址和用户最初贴入的地址，忽略末尾斜杠、域名大小写、#片段等差异。
+     */
+    fun findRecordByUrl(vararg urls: String?): ChapterRecord? {
+        val targets = urls.filterNotNull().map { ChapterExtractor.canonicalUrl(it) }.toSet()
+        if (targets.isEmpty()) return null
+        return listRecords().firstOrNull { rec ->
+            listOfNotNull(rec.sourceUrl, rec.requestedUrl).any { ChapterExtractor.canonicalUrl(it) in targets }
+        }
+    }
+
     /** 读取一页的规范化位图（与 OCR 坐标一致）。 */
     fun loadPageBitmap(chapterId: String, page: ChapterPage): Bitmap? = try {
         val file = File(chapterDir(chapterId), page.imageFile)
@@ -94,23 +116,45 @@ class ChapterStore(context: Context) {
         runCatching { root.listFiles()?.forEach { it.deleteRecursively() } }
     }
 
-    /** 只保留最近 keep 话（正在处理/阅读的一话永不删除）。 */
+    /**
+     * 清理策略：
+     * - 未完成的章节（有 pending / failed / translation_failed 页）全部保留，方便下次同一链接续翻；
+     * - 已完成的章节只保留最近 keep 话；
+     * - 没有有效记录的孤儿目录删除（正在处理的 activeId 除外）。
+     */
     fun cleanup(keep: Int = 4, activeId: String? = null) {
         try {
             if (!root.exists()) return
             val dirs = root.listFiles()?.filter { it.isDirectory } ?: return
-            val sorted = dirs.sortedByDescending { it.lastModified() }
-            val kept = HashSet<String>()
-            activeId?.let { kept.add(it) }
-            for (dir in sorted) {
-                if (kept.size >= keep) break
-                kept.add(dir.name)
+            val records = dirs.mapNotNull { dir -> loadRecord(dir.name)?.let { dir to it } }
+            val validIds = records.map { it.first.name }.toSet()
+            val protectedIds = HashSet<String>()
+            activeId?.let { protectedIds.add(it) }
+            for ((dir, rec) in records) {
+                if (rec.pages.isEmpty() || !isComplete(rec)) protectedIds.add(dir.name)
+            }
+            var keptCompleted = 0
+            for ((dir, rec) in records.sortedByDescending { it.first.lastModified() }) {
+                if (dir.name in protectedIds) continue
+                if (isComplete(rec) && keptCompleted < keep) {
+                    keptCompleted++
+                    protectedIds.add(dir.name)
+                } else {
+                    runCatching { dir.deleteRecursively() }
+                }
             }
             for (dir in dirs) {
-                if (dir.name !in kept) runCatching { dir.deleteRecursively() }
+                if (dir.name !in validIds && dir.name != activeId) {
+                    runCatching { dir.deleteRecursively() }
+                }
             }
         } catch (_: Throwable) {
             // 清理失败不影响主流程
         }
+    }
+
+    companion object {
+        /** 所有页都译好（或确认无字）才算完成；有失败页的章节保留，等待重试/续翻。 */
+        fun isComplete(record: ChapterRecord): Boolean = ChapterResume.isComplete(record.pages)
     }
 }

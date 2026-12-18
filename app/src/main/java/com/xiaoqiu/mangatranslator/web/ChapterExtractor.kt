@@ -121,6 +121,26 @@ object ChapterExtractor {
         }
     }
 
+    /**
+     * 用于续翻匹配的链接规范化：协议/域名小写、去默认端口、去 # 片段、去末尾斜杠；
+     * 保留路径和查询参数（有些章节靠 query 区分）。
+     */
+    fun canonicalUrl(raw: String): String {
+        val trimmed = raw.trim()
+        return try {
+            val uri = URI(trimmed)
+            val scheme = uri.scheme?.lowercase() ?: return trimmed
+            val host = uri.host?.lowercase() ?: return trimmed
+            val defaultPort = (scheme == "http" && uri.port == 80) || (scheme == "https" && uri.port == 443)
+            val port = if (uri.port > 0 && !defaultPort) ":${uri.port}" else ""
+            val path = (uri.rawPath ?: "").ifBlank { "/" }.trimEnd('/').ifBlank { "/" }
+            val query = uri.rawQuery?.takeIf { it.isNotEmpty() }?.let { "?$it" } ?: ""
+            "$scheme://$host$port$path$query"
+        } catch (t: Throwable) {
+            trimmed
+        }
+    }
+
     /** 大致判断下载下来的图片是否像一页漫画，过滤网站图标、头像、横幅广告等。 */
     fun isLikelyMangaPage(width: Int, height: Int): Boolean {
         if (width < 260 || height < 260) return false
