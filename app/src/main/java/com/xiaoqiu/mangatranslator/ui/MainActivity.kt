@@ -63,6 +63,7 @@ class MainActivity : ComponentActivity() {
             NAV_ONBOARDING -> navRequests.value = MainNav.ONBOARDING
             NAV_SETTINGS -> navRequests.value = MainNav.SETTINGS
             NAV_HOME -> navRequests.value = MainNav.HOME
+            NAV_WEB -> navRequests.value = MainNav.WEB
         }
     }
 
@@ -84,5 +85,6 @@ class MainActivity : ComponentActivity() {
         const val NAV_HOME = "home"
         const val NAV_ONBOARDING = "onboarding"
         const val NAV_SETTINGS = "settings"
+        const val NAV_WEB = "web"
     }
 }

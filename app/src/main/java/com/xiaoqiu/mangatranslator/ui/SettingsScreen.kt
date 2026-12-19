@@ -265,7 +265,7 @@ fun SettingsScreen(onBack: () -> Unit) {
 
             SectionCard("缓存与隐私") {
                 Text(
-                    text = "截图与单屏翻译结果保存在应用缓存目录（最多保留最近 12 条）；网页整话的图片与进度保存在应用私有存储（不是系统缓存），已译完的整话保留最近 4 话，未完成的进度会保留到清空缓存，方便同一链接续翻；均不参与系统备份，清空后不影响设置与 Key。",
+                    text = "截图与单屏翻译结果保存在应用缓存目录（最多保留最近 12 条）；网页整话的图片与进度保存在应用私有存储（不是系统缓存），已译完的整话保留最近 4 话，未完成的进度会保留到清空缓存，方便之后补翻；均不参与系统备份，清空后不影响设置与 Key，也不会删除已经下载到相册或 Download 的译文图片/ZIP。",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -320,7 +320,7 @@ fun SettingsScreen(onBack: () -> Unit) {
                     color = Color(0xFFFFDAD2),
                 )
                 Text(
-                    text = "安卓屏幕悬浮漫画翻译工具：网页整话后台取图翻译（不剧透）/ 悬浮球截屏翻译 / 相册与长图整张翻译 / 框选补译 / 原文译文对照。\n" + AboutInfo.PRIVACY,
+                    text = "安卓屏幕悬浮漫画翻译工具：网页整话后台边译边看、补翻、下载译文（不剧透）/ 悬浮球截屏翻译 / 相册与长图整张翻译 / 框选补译 / 原文译文对照。\n" + AboutInfo.PRIVACY,
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )

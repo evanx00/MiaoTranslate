@@ -18,8 +18,22 @@ import kotlin.math.min
  */
 object OverlayLayoutEngine {
 
-    private val measurePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        typeface = Typeface.create("sans-serif", Typeface.NORMAL)
+    // 阅读页排版与「下载图片」的离线排版可能同时在不同线程计算，文字测量用的 Paint 不能共用同一个实例。
+    private val measurePaintLocal: ThreadLocal<Paint> = ThreadLocal.withInitial {
+        newMeasurePaint()
+    }
+
+    private fun newMeasurePaint(): Paint =
+        Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            typeface = Typeface.create("sans-serif", Typeface.NORMAL)
+        }
+
+    private fun measurePaint(): Paint {
+        val cached = measurePaintLocal.get()
+        if (cached != null) return cached
+        val created = newMeasurePaint()
+        measurePaintLocal.set(created)
+        return created
     }
 
     fun compute(bitmap: Bitmap, blocks: List<RunBlock>, style: OverlayStyle): List<OverlayItem> {
@@ -214,7 +228,8 @@ object OverlayLayoutEngine {
     private fun lineHeight(fontSize: Float): Float = fontSize * 1.18f
 
     private fun wrapLines(text: String, fontSize: Float, maxWidth: Float): List<String> {
-        measurePaint.textSize = fontSize
+        val paint = measurePaint()
+        paint.textSize = fontSize
         val lines = ArrayList<String>()
         val sb = StringBuilder()
         for (ch in text) {
@@ -226,7 +241,7 @@ object OverlayLayoutEngine {
                 continue
             }
             sb.append(ch)
-            if (sb.length > 1 && measurePaint.measureText(sb.toString()) > maxWidth) {
+            if (sb.length > 1 && paint.measureText(sb.toString()) > maxWidth) {
                 var breakIndex = sb.length - 1
                 val isLatin = ch.code < 128
                 if (isLatin) {
@@ -248,8 +263,9 @@ object OverlayLayoutEngine {
         val kept = lines.take(maxLines.coerceAtLeast(1)).toMutableList()
         if (kept.isEmpty()) return kept
         var last = kept.removeAt(kept.size - 1)
-        measurePaint.textSize = fontSize
-        while (last.isNotEmpty() && measurePaint.measureText(last + "…") > maxWidth) {
+        val paint = measurePaint()
+        paint.textSize = fontSize
+        while (last.isNotEmpty() && paint.measureText(last + "…") > maxWidth) {
             last = last.dropLast(1)
         }
         kept.add(last + "…")

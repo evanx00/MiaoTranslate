@@ -20,10 +20,11 @@ import java.io.FileOutputStream
  * 取到一半/译到一半时，暂停、退到后台甚至进程被系统回收后，再用同一链接打开还能接着做。
  * 只能在设置里「清空截图、整话与结果缓存」或卸载 App 时删除。
  */
-class ChapterStore(context: Context) {
+class ChapterStore internal constructor(private val root: File) {
+
+    constructor(context: Context) : this(File(context.applicationContext.filesDir, "chapters"))
 
     private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true; isLenient = true }
-    private val root = File(context.filesDir, "chapters")
 
     fun chapterDir(chapterId: String): File = File(root, chapterId)
 
@@ -63,6 +64,7 @@ class ChapterStore(context: Context) {
         }
     }
 
+    @Synchronized
     fun saveRecord(record: ChapterRecord) {
         val dir = chapterDir(record.chapterId)
         dir.mkdirs()
@@ -74,11 +76,25 @@ class ChapterStore(context: Context) {
         dir.setLastModified(System.currentTimeMillis())
     }
 
+    @Synchronized
     fun loadRecord(chapterId: String): ChapterRecord? = try {
         val file = recordFile(chapterId)
         if (!file.exists()) null else json.decodeFromString(ChapterRecord.serializer(), file.readText(Charsets.UTF_8))
     } catch (t: Throwable) {
         null
+    }
+
+    /**
+     * 原子地「读最新记录 → 只改需要改的字段 → 写回」。
+     * 整话后台任务、阅读页的「重试本页 / 补译」可能同时更新同一话的不同页：
+     * 每次都基于磁盘上的最新记录修改，就不会用旧内存里的整份记录覆盖掉别人刚补好的译文。
+     */
+    @Synchronized
+    fun updateRecord(chapterId: String, transform: (ChapterRecord) -> ChapterRecord): ChapterRecord? {
+        val current = loadRecord(chapterId) ?: return null
+        val updated = transform(current)
+        if (updated != current) saveRecord(updated)
+        return updated
     }
 
     /** 列出本地保存的所有整话记录（按创建时间从新到旧）。 */

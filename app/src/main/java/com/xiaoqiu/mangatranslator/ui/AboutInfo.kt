@@ -8,7 +8,7 @@ import android.content.Context
 object AboutInfo {
     const val APP_NAME = "译阅喵"
     const val APP_NAME_EN = "MiaoTranslate"
-    const val VERSION = "1.4.2"
+    const val VERSION = "1.5.0"
     const val AUTHOR = "雪澌"
     const val AI_NAME = "小依（AI）"
     const val EMAIL = "3091752783q@gmail.com"

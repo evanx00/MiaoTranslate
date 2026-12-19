@@ -4,10 +4,12 @@ import android.app.Application
 import com.xiaoqiu.mangatranslator.data.ChapterStore
 import com.xiaoqiu.mangatranslator.data.RunStore
 import com.xiaoqiu.mangatranslator.data.SettingsStore
+import com.xiaoqiu.mangatranslator.export.ChapterExporter
 import com.xiaoqiu.mangatranslator.ocr.MlKitOcrEngine
 import com.xiaoqiu.mangatranslator.pipeline.PipelineCoordinator
 import com.xiaoqiu.mangatranslator.translate.DeepSeekTranslator
 import com.xiaoqiu.mangatranslator.util.AppLog
+import com.xiaoqiu.mangatranslator.web.ChapterNotifier
 import com.xiaoqiu.mangatranslator.web.ChapterManager
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -27,8 +29,10 @@ class MangaTransApp : Application() {
         private set
     lateinit var chapterManager: ChapterManager
         private set
+    lateinit var chapterExporter: ChapterExporter
+        private set
 
-    /** 整话任务在应用级作用域里跑：退出网页入口/切到后台仍继续，完成后回到入口会自动打开阅读页。 */
+    /** 整话任务在应用级作用域里跑：配合 ChapterTranslationService 前台服务，切到别的 App/锁屏也继续。 */
     private val appScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
     override fun onCreate() {
@@ -45,7 +49,14 @@ class MangaTransApp : Application() {
             translator = translator,
         )
         chapterStore = ChapterStore(this)
+        chapterExporter = ChapterExporter(
+            context = this,
+            store = chapterStore,
+            settings = settings,
+        )
+        ChapterNotifier.ensureChannels(this)
         chapterManager = ChapterManager(
+            context = this,
             settings = settings,
             store = chapterStore,
             ocrEngine = ocrEngine,

@@ -12,28 +12,39 @@ object ChapterBatching {
     const val MAX_CHARS_PER_REQUEST = 5000
     const val MAX_PAGES_PER_REQUEST = 4
 
+    private fun blocksChars(page: ChapterPage): Int = page.blocks.sumOf { it.original.length }
+
+    /**
+     * 边取图边翻译（流式）时使用：当前缓冲区还能不能直接放下下一张 OCR 好的页。
+     * 与 [plan] 的规则一致（≤4 页 / 60 块 / 5000 字）；空缓冲区永远可以放下第一页，
+     * 即使单页本身就超过上限也独占一批。
+     */
+    fun canAppend(current: List<ChapterPage>, next: ChapterPage): Boolean {
+        if (current.isEmpty()) return true
+        if (current.size >= MAX_PAGES_PER_REQUEST) return false
+        if (current.sumOf { it.blocks.size } + next.blocks.size > MAX_BLOCKS_PER_REQUEST) return false
+        if (current.sumOf { blocksChars(it) } + blocksChars(next) > MAX_CHARS_PER_REQUEST) return false
+        return true
+    }
+
+    /** 当前缓冲区是否已经达到任一上限，应立即发给 DeepSeek 翻译（让前面的页尽快可读）。 */
+    fun isFull(current: List<ChapterPage>): Boolean {
+        if (current.isEmpty()) return false
+        if (current.size >= MAX_PAGES_PER_REQUEST) return true
+        if (current.sumOf { it.blocks.size } >= MAX_BLOCKS_PER_REQUEST) return true
+        if (current.sumOf { blocksChars(it) } >= MAX_CHARS_PER_REQUEST) return true
+        return false
+    }
+
     fun plan(pages: List<ChapterPage>): List<List<ChapterPage>> {
         val groups = ArrayList<List<ChapterPage>>()
         var current = ArrayList<ChapterPage>()
-        var blocks = 0
-        var chars = 0
         for (page in pages) {
-            val pageBlocks = page.blocks.size
-            val pageChars = page.blocks.sumOf { it.original.length }
-            if (current.isNotEmpty() && (
-                    current.size >= MAX_PAGES_PER_REQUEST ||
-                        blocks + pageBlocks > MAX_BLOCKS_PER_REQUEST ||
-                        chars + pageChars > MAX_CHARS_PER_REQUEST
-                    )
-            ) {
+            if (current.isNotEmpty() && !canAppend(current, page)) {
                 groups.add(current)
                 current = ArrayList()
-                blocks = 0
-                chars = 0
             }
             current.add(page)
-            blocks += pageBlocks
-            chars += pageChars
         }
         if (current.isNotEmpty()) groups.add(current)
         return groups

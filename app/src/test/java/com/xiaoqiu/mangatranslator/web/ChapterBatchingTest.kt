@@ -3,6 +3,7 @@ package com.xiaoqiu.mangatranslator.web
 import com.xiaoqiu.mangatranslator.data.ChapterPage
 import com.xiaoqiu.mangatranslator.data.RunBlock
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -65,5 +66,25 @@ class ChapterBatchingTest {
         val groups = ChapterBatching.plan(pages)
         assertEquals(listOf(1, 2), groups.map { it.size })
         assertEquals(listOf(1, 2, 3), groups.flatten().map { it.index })
+    }
+
+    @Test
+    fun canAppend_matchesPlanLimits() {
+        val twoPages = listOf(page(1, blocks = 10, charsPerBlock = 10), page(2, blocks = 10, charsPerBlock = 10))
+        assertTrue(ChapterBatching.canAppend(emptyList(), page(1, blocks = 999, charsPerBlock = 9999)))
+        assertTrue(ChapterBatching.canAppend(twoPages, page(3, blocks = 10, charsPerBlock = 10)))
+        assertFalse(ChapterBatching.canAppend(List(4) { page(it + 1, blocks = 1, charsPerBlock = 1) }, page(5, blocks = 1, charsPerBlock = 1)))
+        assertFalse(ChapterBatching.canAppend(List(2) { page(it + 1, blocks = 25, charsPerBlock = 5) }, page(3, blocks = 11, charsPerBlock = 5)))
+        assertFalse(ChapterBatching.canAppend(listOf(page(1, blocks = 2, charsPerBlock = 1500)), page(2, blocks = 2, charsPerBlock = 1500)))
+    }
+
+    @Test
+    fun isFull_flushesAsSoonAsBatchIsReady() {
+        assertFalse(ChapterBatching.isFull(emptyList()))
+        assertFalse(ChapterBatching.isFull(listOf(page(1, blocks = 10, charsPerBlock = 10))))
+        assertTrue(ChapterBatching.isFull(List(4) { page(it + 1, blocks = 1, charsPerBlock = 1) }))
+        assertTrue(ChapterBatching.isFull(listOf(page(1, blocks = 60, charsPerBlock = 1))))
+        assertTrue(ChapterBatching.isFull(listOf(page(1, blocks = 60, charsPerBlock = 90))))
+        assertTrue(ChapterBatching.isFull(listOf(page(1, blocks = 5, charsPerBlock = 1000))))
     }
 }

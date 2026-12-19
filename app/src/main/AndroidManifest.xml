@@ -79,6 +79,15 @@
                 android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
                 android:value="Floating translation ball over other apps" />
         </service>
+
+        <service
+            android:name=".web.ChapterTranslationService"
+            android:exported="false"
+            android:foregroundServiceType="specialUse">
+            <property
+                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="Background translation of long manga chapters (local OCR and DeepSeek text translation) with progress notification" />
+        </service>
     </application>
 
 </manifest>
